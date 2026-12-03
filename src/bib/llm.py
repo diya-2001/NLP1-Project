@@ -223,7 +223,11 @@ class LLM:
         self.name, self.hf_id = model, resolve(model)
         self.device = torch.device(device) if device else device_default()
         if dtype == "auto":
-            dtype = "bf16" if self.device.type == "cuda" else "fp32"
+            # fp32 by default, also on the GPU: measured on the A100 (2026-12-03, Qwen2.5-0.5B), the cached scorer
+            # equals the slow reference exactly in fp32 (max diff 0.0000) but drifts up to 0.4 log-prob in bf16, and
+            # the drift depends on which bios share a padded batch -> not reproducible. Override with
+            # P3_SCORE_DTYPE=bf16 only for models too big for fp32 (e.g. a 7B model on a 40 GB A100).
+            dtype = os.environ.get("P3_SCORE_DTYPE", "fp32") if self.device.type == "cuda" else "fp32"
         self.dtype = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}[dtype]
         tok_src = str(adapter) if adapter and (Path(adapter) / "tokenizer_config.json").exists() else self.hf_id
         self.tok = tokenizer or AutoTokenizer.from_pretrained(tok_src)

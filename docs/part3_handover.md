@@ -31,6 +31,12 @@ the run order, and what is still open. Keep it up to date as things are run.
    tokens run 28×. In transformers 5 the forward kwarg is `cache` (detected automatically). Verified equal to the
    naive per-answer computation (max diff 2e-6 on the test model). Batches sized by a KV budget
    (`P3_KV_BUDGET_GB`, default 6) and a logit budget (`P3_LOGIT_BUDGET_GB`, default 4).
+   **Precision (decided 2026-12-03 after the A100 selftest):** SCORE/GENERATE run in **fp32** (`LLM(dtype="auto")`,
+   override `P3_SCORE_DTYPE=bf16`). Diagnostic `scripts/snellius/diag_score.py` on Qwen2.5-0.5B: fp32 fast vs slow
+   max diff 0.0000 (batched and alone); bf16 0.28-0.40 batched, 0.03-0.10 alone (padding changes the summation
+   order), top-5 ranking unchanged. bf16 noise would make a bio's prediction depend on its batch neighbours, so we
+   pay ~2x memory for exact, reproducible scores. LoRA training stays bf16 (base) + LoRA weights, and its per-epoch
+   hold-out check scores with that bf16 model (only picks the epoch). A 7B model would need `P3_SCORE_DTYPE=bf16`.
 3. **Score normalisation** options computed post hoc from the same run: sum (default), mean per token, contextual
    calibration (minus scores for bio "N/A", Zhao et al. 2021).
 4. **Generation config:** we pass our own `GenerationConfig`, because Qwen2.5's default turns on sampling
@@ -66,12 +72,18 @@ the run order, and what is still open. Keep it up to date as things are run.
 
 ## Status / open items (update this list)
 
-- [ ] Snellius setup. First attempt failed: `pip install -r requirements-part3.txt` was run from `src/part3`, so
-      `-e .` pointed there. Fixed: `-e .` removed from `requirements-part3.txt`; `setup_env.sh` now runs
-      `pip install -e "$REPO"` with the absolute repo path and refuses to run outside the repo. Run it from the
-      repo root: `bash scripts/snellius/setup_env.sh`. (Clone on Snellius: `~/Diya/NLP1-Project`, user scur0069.)
-- [ ] Selftest on the real GPU (never run yet: everything was tested offline only, with a tiny random Qwen2 model
-      and synthetic bios; no Hugging Face access or GPU in that sandbox).
+- [x] Snellius setup (2026-12-03). Real cause of the first failure: Part 3 had been committed nested in `src/part3/`
+      (own `src/bib`, `scripts/`), so `bib.data` was missing; moved into the root layout (`src/bib/`, `scripts/`,
+      `requirements-part3.txt`, tutorial in `src/part3/`). `-e .` removed from the requirements; `setup_env.sh`
+      installs the repo root by absolute path and refuses to run elsewhere. transformers 5.25 pulls hub GPU "kernels"
+      on load/train() -> offline crash: disabled with `USE_HUB_KERNELS=NO` (env.sh + top of `bib/llm.py`); keep the
+      `kernels` package installed (transformers raises without it). Clone: `~/Diya/NLP1-Project` (scur0069),
+      branch `diya-working`; `results/part1/splits.json` copied up from the laptop's `results/week1/`.
+      Llama not downloaded yet (needs licence + `hf auth login`).
+- [x] Selftest on the A100 (2026-12-03, torch 2.11.0+cu128, transformers 5.25.1): GPU found; generation parses;
+      64 dev bios scored in 0.4 s (bf16); LoRA r=8 qkvo 1,081,344 trainable weights, 1 tiny epoch 3.7 s,
+      17.5k tokens/s, peak 16.1 GB. fast vs slow scoring: see Precision under decision 2 (now fp32).
+- [ ] Re-run `selftest` once in fp32 to record its speed (expect `max |fast - slow|` 0.0000), then round 1.
 - [ ] Unverified on Snellius: module `2024` + `Python/3.12.3-GCCcore-13.3.0`; torch CUDA wheel (script tries cu128,
       cu126, then PyPI); Llama licences (gated) and `hf auth login`.
 - [ ] Optional extra models (discussed, not added yet). To add one: entry in `MODELS` (`src/bib/llm.py`), name in

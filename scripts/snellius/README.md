@@ -28,8 +28,8 @@ mkdir -p results/part3/logs
 sbatch --time=00:20:00 scripts/snellius/part3.job selftest
 ```
 
-The log must show `max |fast - slow|` close to 0 (≤ 0.05 in bf16) for the three bios: the cached scorer agrees
-with the slow reference. It also prints the LoRA trainable-weight count and how many tokens per second training runs.
+The log must show `max |fast - slow|` ≈ 0 (0.0000 on the A100 in fp32, our default for scoring) for the three bios:
+the cached scorer agrees with the slow reference. (With `P3_SCORE_DTYPE=bf16` expect up to ~0.4: rounding noise.) It also prints the LoRA trainable-weight count and how many tokens per second training runs.
 
 ## 2 · The experiments, in order
 
