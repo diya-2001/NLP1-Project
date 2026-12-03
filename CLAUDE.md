@@ -84,6 +84,16 @@ Repo `diya-2001/NLP1-Project`; branches `main`, `isha-working`, `diya-working`, 
   "Bias in Bios: Project 2 Study Guide" https://claude.ai/artifact/5oZJ3VSosEeuDTxVE91SKP. Still due once Part 2 is done:
   Tutorial 2 guide, quick versions of both, PDFs in `docs/guides/`, 7 slides.
 
+- RNN results (2026-11-23, only from the submitted slides; teammate ran 15 systems on an RTX 2070; `rnn-*.pkl` not on
+  this laptop, `notebooks/bias-in-bios-part2-final.ipynb` = same as ours, §5 still "not yet"): frozen uni GRU **0.7722**
+  (best), tutorial LSTM 0.7667, LSTM wd0.25 0.7716, h256 0.7675, readmean 0.7669, bi 0.7623, finetune 0.7494, random
+  0.7133; stage 2 = GRU + mean readout: frozen 0.7661, finetune 0.7518, random 0.7252, + 10/30% data (numbers not on
+  slides). SD 0.0015–0.0092. No paired test vs embed-and-pool yet (+0.010 = ROPE edge).
+- Oral docs for Part 2 (2026-11-23): Oral Answers https://claude.ai/artifact/8aYghmMmMzNUgsXTkJvxis · Project 2 Quick
+  Guide https://claude.ai/artifact/9GxVVAidcb5oT3KKtcRTqA · Tutorial 2 Quick Guide
+  https://claude.ai/artifact/7fWGCuYbMZfWuCwhKHjw12. Submitted deck = 7 slides, one per Get-to-work item (Q3 has 2).
+  PDFs (exported 2026-11-23): `docs/guides/project2_oral_answers.pdf`, `project2_quick_guide.pdf`, `tutorial2_quick_guide.pdf`.
+
 ## Assignment (Project 1)
 3 representations × 3 architectures, compared by cross-validation with a relevant metric and
 Bayesian estimation with a motivated ROPE. Oral the week after the deadline; up to 5 backup slides
