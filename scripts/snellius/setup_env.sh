@@ -4,7 +4,13 @@
 # Creates the virtual environment, installs the packages, downloads models + datasets into $HF_HOME.
 # Takes ~20-30 minutes (mostly downloads: ~15 GB with Phi-3.5, ~22 GB with the Llama models).
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# Refuse to run anywhere but the repository root (a first attempt from src/part3 installed the wrong folder).
+if [ ! -f "$REPO/pyproject.toml" ] || [ ! -f "$REPO/src/bib/llm.py" ] || [ ! -f "$REPO/requirements-part3.txt" ]; then
+  echo "ERROR: $REPO is not the NLP1-Project repository root (needs pyproject.toml, src/bib/llm.py)." >&2
+  exit 1
+fi
+cd "$REPO"
 source scripts/snellius/env.sh --no-activate
 
 if [ ! -d "$VENV" ]; then
@@ -17,6 +23,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cu128 \
   || pip install torch --index-url https://download.pytorch.org/whl/cu126 \
   || pip install torch
 pip install -r requirements-part3.txt
+pip install -e "$REPO"          # our code (src/bib), so `import bib` works from anywhere
 python - <<'PY'
 import torch, transformers, peft
 print("torch", torch.__version__, "built for CUDA", torch.version.cuda)

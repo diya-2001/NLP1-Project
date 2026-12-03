@@ -19,4 +19,3 @@ nltk
 tokenizers
 tqdm
 baycomp
--e .
