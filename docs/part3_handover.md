@@ -57,8 +57,21 @@ the run order, and what is still open. Keep it up to date as things are run.
    first sentence removed; pronoun gender), social-media rewrites of the untouched Bias in Bios TEST split
    (Phi-3.5-mini, a third family), paraphrases by back-translation (OPUS-MT en→de→en) and Phi-3.5, quality checked;
    own stress tests: gender swap (main), keyword masking, distractor hobby sentence. All on s0f0-trained systems.
-9. **Decisions file:** `results/part3/decisions.json` (instruction, k, select, lora changes, other_model), written
-   by notebook cells [2n] (twice: after round 1 and round 2) and [3g]; later Snellius groups read it.
+9. **Decisions file:** `results/part3/decisions.json` (instruction, k, select, lora changes, other_model, recal),
+   written by notebook cells [2n] (twice: after round 1 and round 2), [2p] and [3g]; later Snellius groups read it.
+10. **Extra: recalibration with labels (added 2026-12-03 after round 1).** Round 1 showed favourite answers
+   (Llama-3B: "physician" 443× for 207 physicians, surgeon recall 0.16, paralegal 0.00; Qwen-0.5B: "chiropractor"
+   128× for 14) and that the label-free fixes don't remove them (mean per token / content-free: only Llama-1B gains,
+   0.418 → 0.514). So: run the zero-shot SCORE system on `CALIB_N` = 2,000 stratified TRAINING bios (`calib`, from s0f0's
+   training part minus dev; `calib_cv` = one set per split, for §4) and fit a correction of the 28 log-probs: 28 offsets
+   (`bias`, = bias part of vector scaling, Guo et al. 2017) or multinomial logistic regression on the 28 scores
+   (`linear`, ≈ matrix scaling, C = 1, standardised), each optionally class-balanced (`-bal`, targets macro-F1). Systems
+   are named `<base>+recal-<how>` and are never run: `part3.load_run` fits on the base system's calib run and applies the
+   fit (dev and robustness sets use s0f0's calib set, each CV split its own). Zero-shot SCORE only: a "similar"-demo
+   prompt would show a calib bio itself; LoRA saw training bios (over-confident scores). Group `q1_recal` (Qwen-0.5B,
+   Qwen-1.5B, other model; chosen instruction); notebook §2.8 [2o]/[2p] picks ONE method (largest mean dev gain, only if
+   > ROPE) → `decisions.json["recal"]`; then `final_eval` adds `calib_cv` runs and §4/§5 add "+ recal" systems.
+   Tested offline (synthetic biased scores: macro-F1 0.276 → 0.40-0.45; cells [2o]/[2p] run on fake runs).
 
 ## Run order (details: scripts/snellius/README.md)
 
@@ -66,7 +79,7 @@ the run order, and what is still open. Keep it up to date as things are run.
 | --- | --- | --- |
 | 0 | `selftest` (check GPU + fast ≈ slow scoring) | — |
 | 1 | `run q1_models q1_instructions` | rsync down; notebook through [2n]; rsync decisions.json up |
-| 2 | `run q1_shots q1_demo_variance q1_decoding` | rsync down; notebook through [2n] again; decisions up |
+| 2 | `run q1_shots q1_demo_variance q1_decoding`, then `run q1_recal` | rsync down; notebook through [2n] again and [2o]/[2p]; decisions up |
 | 3 | `run q1_other_model q2_lora_hp` | rsync down; notebook through [3g]; decisions up |
 | 4 | `run q2_lora_data q2_generate`; `run final_train final_eval`; then `run robust_data robust_eval` (after the final job, `--dependency=afterok:<id>`) | rsync down (incl. data/); `python scripts/run_part3.py classic` on the Mac; whole notebook; fill ⟨…⟩ |
 
@@ -86,7 +99,14 @@ the run order, and what is still open. Keep it up to date as things are run.
 - [x] Selftest in fp32 (2026-12-03): `max |fast - slow|` 0.0000 for all 3 bios; 64 dev bios in 1.4 s (bf16: 0.4 s,
       so fp32 ≈ 3.5× slower, ≈ 22 ms/bio for Qwen 0.5B zero-shot). Same 64 bios: accuracy 0.4219 fp32 vs 0.4375 bf16
       = one prediction flipped by rounding alone (example for the oral). LoRA step unchanged (16.4k tokens/s, 17.1 GB).
-- [ ] Round 1: `run q1_models q1_instructions` (13 dev runs; Llama ones fail and are skipped until `hf auth login`).
+- [x] Round 1 (2026-12-03, 15 min, all 13 runs incl. Llama): zero-shot SCORE tutorial macro-F1 on dev — Llama-3B 0.644,
+      Qwen-1.5B 0.567, Qwen-0.5B 0.425, Llama-1B 0.418, SmolLM-360M 0.234. Qwen-0.5B instructions (SCORE / GENERATE,
+      invalid): minimal 0.489 / 0.514 (13.5%), tutorial 0.425 / 0.462 (17.2%), neutral 0.430 / 0.452 (16.4%),
+      descriptive 0.427 / 0.433 (19.1%). [2n] rule → instruction `minimal`, other_model `llama3b` (written on Snellius
+      with the same rule, because the notebook cannot run on the Windows laptop yet).
+- [ ] Round 2: `run q1_shots q1_demo_variance q1_decoding`, then `run q1_recal` (new; ≈ 15 min).
+- [ ] Notebook environment: it needs `bib.runs` (Part 2, only on `isha-working`) and `results/part1/` +
+      `results/part2/` (Isha's Mac; this laptop only has `results/week1/`). Decide where §1-§2 run.
 - [ ] Unverified on Snellius: module `2024` + `Python/3.12.3-GCCcore-13.3.0`; torch CUDA wheel (script tries cu128,
       cu126, then PyPI); Llama licences (gated) and `hf auth login`.
 - [ ] Optional extra models (discussed, not added yet). To add one: entry in `MODELS` (`src/bib/llm.py`), name in

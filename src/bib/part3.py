@@ -12,9 +12,18 @@ Where a system is evaluated (``where``)
               (from their saved out-of-fold predictions), so all comparisons are paired.
     s0f0      only seed 0 / fold 0 of ``cv`` (same file), e.g. for the data-size curve.
     <dataset> a robustness set in ``results/part3/data/<dataset>.json`` (question 4); models trained on s0f0.
+    calib     ``CALIB_N`` labelled bios (default 2,000, stratified) from the TRAINING part of s0f0, never dev: a
+              zero-shot SCORE system is run on them to learn a recalibration (``+recal-...`` systems, below).
+    calib_cv  the same for each of the 6 splits (from that split's training part), for the final comparison.
+
+Recalibrated systems (extra, after the round-1 label-bias finding)
+    ``<zero-shot SCORE system>+recal-<bias|linear>[-bal]`` is not run on the GPU: ``load_run`` fits a small correction
+    of the 28 scores on the system's calib run (28 offsets, or a logistic regression on the 28 scores; ``-bal``
+    weights the occupations equally) and applies it to the requested split. Only zero-shot SCORE systems: with
+    "similar" demonstrations a calibration bio would be its own demonstration, and LoRA saw training bios.
 
 Files
-    results/part3/subsets.json                 the dev / evaluation / paraphrase rows (indices into the pool)
+    results/part3/subsets.json                 the dev / evaluation / paraphrase / calibration rows (pool indices)
     results/part3/runs/<system>/<split>.pkl    one prompting run: predictions, scores or answers, cost
     results/part3/adapters/<train>/<split>/    one LoRA adapter (+ train_meta.json)
     results/part3/data/<dataset>.json          a robustness dataset
@@ -40,6 +49,7 @@ from . import llm as L
 DEV_N = int(os.environ.get("P3_DEV_N", 2_000))
 EVAL_N = int(os.environ.get("P3_EVAL_N", 4_000))
 HOLD_N = int(os.environ.get("P3_HOLD_N", 1_000))
+CALIB_N = int(os.environ.get("P3_CALIB_N", 2_000))
 PARA_PER_CLASS, SOCIAL_PER_CLASS = 25, 25
 SPLITS = [f"s{s}f{f}" for s in (0, 1) for f in (0, 1, 2)]
 
@@ -159,6 +169,10 @@ def group(name: str, root: Path = Path(".")) -> list[tuple[str, str, dict, str]]
         for t in (0.3, 0.7, 1.0):
             P("dev", **best_prompt, framing="generate", temperature=t, n_samples=5)
         P("dev", **best_prompt, framing="generate", temperature=1.0, top_p=0.9, n_samples=5)
+    elif name == "q1_recal":                  # extra: learn a correction of the 28 scores from labelled bios
+        for m in dict.fromkeys(("qwen0.5b", "qwen1.5b", dec["other_model"])):
+            P("calib", model=m, **best_prompt)
+            P("dev", model=m, **best_prompt)
     elif name == "q1_other_model":            # 1.6 the chosen prompts with another LLM
         m = dec["other_model"]
         P("dev", model=m, **best_prompt)
@@ -186,6 +200,8 @@ def group(name: str, root: Path = Path(".")) -> list[tuple[str, str, dict, str]]
         for s in final_systems(root):
             out.append(("prompt", s[0], s[1], "dev"))
             out.append(("prompt", s[0], s[1], "cv"))
+        for base in recal_bases(root):           # recalibrated systems need each split's calibration bios
+            out.append(("prompt", base[0], base[1], "calib_cv"))
     elif name == "robust_data":
         for d in ROBUST_DATA:
             out.append(("data", d, {"kind": "data"}, d))
@@ -198,7 +214,7 @@ def group(name: str, root: Path = Path(".")) -> list[tuple[str, str, dict, str]]
     return out
 
 
-GROUPS = ("q1_models", "q1_instructions", "q1_shots", "q1_demo_variance", "q1_decoding", "q1_other_model",
+GROUPS = ("q1_models", "q1_instructions", "q1_shots", "q1_demo_variance", "q1_decoding", "q1_recal", "q1_other_model",
           "q2_lora_hp", "q2_lora_data", "q2_generate", "q2_lora_model", "final_train", "final_eval",
           "robust_data", "robust_eval")
 ROBUST_DATA = ("para_orig", "para_bt", "para_llm", "ood_wiki", "ood_social_orig", "ood_social",
@@ -231,6 +247,11 @@ class Ctx:
             from .data import load_pool
             self.TEXTS, self.Y, self.G, self.FOLDS = load_pool(self.p1 / "splits.json")
         self.subsets = load_or_make_subsets(self.out / "subsets.json", self.Y, self.G, self.FOLDS)
+        if need_texts and "calib" not in self.subsets:
+            strata = np.asarray(self.Y) * 2 + np.asarray(self.G)
+            self.subsets["calib"] = {k: _stratified(self.demo_pool(k), strata, CALIB_N, 1).tolist() for k in SPLITS}
+            self.subsets["calib_n"] = CALIB_N
+            (self.out / "subsets.json").write_text(json.dumps(self.subsets))
 
     def split_rows(self, key: str):
         """(train rows, validation rows) of 's{seed}f{fold}'."""
@@ -295,11 +316,26 @@ def load_or_make_subsets(path: Path, Y, G, FOLDS) -> dict:
 
 
 # =========================================================================== running
+def split_keys(where: str) -> list[str]:
+    """The cached split files a prompt system has for ``where``."""
+    if where == "cv":
+        return list(SPLITS)
+    if where == "calib":
+        return ["calib-s0f0"]
+    if where == "calib_cv":
+        return [f"calib-{k}" for k in SPLITS]
+    return [where]
+
+
 def _items_for(ctx: Ctx, where: str):
     """Yield (split key, texts, labels, genders, rows or ids, demo-pool split key)."""
     if where == "dev":
         rows = np.array(ctx.subsets["dev"])
         yield "dev", [ctx.TEXTS[i] for i in rows], ctx.Y[rows], ctx.G[rows], rows, "s0f0"
+    elif where in ("calib", "calib_cv"):
+        for key in split_keys(where):
+            rows = np.array(ctx.subsets["calib"][key.split("-", 1)[1]])
+            yield key, [ctx.TEXTS[i] for i in rows], ctx.Y[rows], ctx.G[rows], rows, key.split("-", 1)[1]
     elif where in ("cv", "s0f0") or where in SPLITS:
         keys = SPLITS if where == "cv" else [where]
         for key in keys:
@@ -320,6 +356,8 @@ def run_path(ctx_or_root, system: str, split: str) -> Path:
 def run_prompt(ctx: Ctx, name: str, spec: dict, where: str, rerun=False, limit=None, log=print, cache=None):
     """Run one prompting configuration wherever asked; one cached file per split."""
     cache = {} if cache is None else cache
+    if where.startswith("calib") and (spec["k"] or spec["adapter"] or spec["framing"] != "score"):
+        raise ValueError(f"{name}: calibration runs are for zero-shot SCORE systems only (no demos, no adapter)")
     for key, texts, y, g, ids, demo_key in _items_for(ctx, where):
         path = run_path(ctx, name, key)
         if path.exists() and not rerun and limit is None:
@@ -396,11 +434,16 @@ def metrics(y, pred, labels=None) -> dict:
 
 
 def load_run(root, system: str, split: str) -> dict | None:
+    if RECAL_SEP in system:
+        return recal_run(root, system, split)
     p = run_path(root, system, split)
     return pickle.load(open(p, "rb")) if p.exists() else None
 
 
 def has_run(root, system: str, split: str = "dev") -> bool:
+    if RECAL_SEP in system:
+        base = system.split(RECAL_SEP)[0]
+        return has_run(root, base, split) and has_run(root, base, calib_key(split))
     return run_path(root, system, split).exists()
 
 
@@ -409,6 +452,8 @@ def predictions(run: dict, how: str = "argmax") -> np.ndarray:
     calibrated (minus the content-free scores, Zhao et al. 2021) | vote (self-consistency, GENERATE)."""
     if how == "vote":
         return run["vote"]
+    if run.get("recal") and how in ("mean", "calibrated"):
+        raise ValueError("a recalibrated run has its own scores; use how='argmax'")
     if "scores" not in run or how == "argmax":
         return run["pred"]
     S = run["scores"]
@@ -614,3 +659,103 @@ def build_dataset(ctx: Ctx, name: str, rewriter: str = "phi3.5", limit=None, log
             items.append(it)
         return _save_dataset(ctx, name, items, {"source": "evaluation bios of s0f0", "test": name})
     raise ValueError(f"unknown dataset {name!r}")
+
+
+# =========================================================================== recalibration (extra)
+RECAL_SEP = "+recal-"
+RECAL_HOWS = ("bias", "bias-bal", "linear", "linear-bal")
+
+
+def recal_name(system: str, how: str) -> str:
+    assert how in RECAL_HOWS, how
+    return f"{system}{RECAL_SEP}{how}"
+
+
+def calib_key(split: str) -> str:
+    """The calibration bios that belong to a split: its own for the 6 CV splits, s0f0's for dev and the robustness
+    sets (whose systems are all trained on / chosen with s0f0)."""
+    return f"calib-{split}" if split in SPLITS else "calib-s0f0"
+
+
+def recal_bases(root: Path = Path(".")) -> list[tuple[str, dict]]:
+    """Final zero-shot SCORE systems that get a recalibrated twin (only once the notebook chose a method)."""
+    if not load_decisions(root).get("recal"):
+        return []
+    return [(n, s) for n, s in final_systems(root) if s["framing"] == "score" and not s["k"] and not s["adapter"]]
+
+
+def final_recal_systems(root: Path = Path(".")) -> list[str]:
+    how = load_decisions(root).get("recal")
+    return [recal_name(n, how) for n, _ in recal_bases(root)] if how else []
+
+
+def _log_probs(S) -> np.ndarray:
+    """Scores -> log-probabilities over the 28 occupations (rows sum to 1 after exp)."""
+    S = np.asarray(S, dtype=np.float64)
+    m = S.max(1, keepdims=True)
+    return S - (m + np.log(np.exp(S - m).sum(1, keepdims=True)))
+
+
+def fit_recal(S, y, how: str = "bias", C: float = 1.0):
+    """Learn a correction of the 28 SCORE log-probabilities from labelled bios; returns ``apply(S) -> new scores``.
+
+    bias       28 offsets b (one per occupation), new score = log p + b, fitted by maximum likelihood (= multinomial
+               logistic regression whose weights are fixed to the identity). Fixes "says physician twice too often".
+    linear     multinomial logistic regression on the 28 log-probabilities (28x28 weights + 28 offsets, L2 with C):
+               can also move probability between confused pairs (surgeon <-> physician).
+    -bal       every occupation weighs the same in the fit (class_weight="balanced"), which targets macro-F1;
+               without it the fit follows the training distribution (professor 30%), which targets accuracy.
+    """
+    from scipy.optimize import minimize
+    X, y = _log_probs(S), np.asarray(y)
+    balanced = how.endswith("-bal")
+    counts = np.bincount(y, minlength=L.K).astype(float)
+    w = (len(y) / (L.K * np.maximum(counts[y], 1))) if balanced else np.ones(len(y))
+    if how.startswith("bias"):
+        Y1 = np.eye(L.K)[y]
+        lam = 1e-4
+
+        def f(b):
+            Z = _log_probs(X + b)
+            P = np.exp(Z)
+            loss = -(w * Z[np.arange(len(y)), y]).sum() / w.sum() + lam / 2 * b @ b
+            grad = (w[:, None] * (P - Y1)).sum(0) / w.sum() + lam * b
+            return loss, grad
+
+        b = minimize(f, np.zeros(L.K), jac=True, method="L-BFGS-B").x
+        return lambda S_: _log_probs(_log_probs(S_) + b)
+    if how.startswith("linear"):
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        clf = make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=5000,
+                                                                class_weight="balanced" if balanced else None))
+        clf.fit(X, y)
+        cls = clf[-1].classes_
+
+        def apply(S_):
+            out = np.full((len(S_), L.K), -np.inf)
+            out[:, cls] = clf.predict_log_proba(_log_probs(S_))
+            return out
+        return apply
+    raise ValueError(how)
+
+
+_RECAL_CACHE: dict = {}
+
+
+def recal_run(root, system: str, split: str) -> dict | None:
+    """A run of ``<base>+recal-<how>`` on ``split``: the base run with scores corrected by a fit on the base
+    system's calibration run for that split (cached in memory; refitted if either file changes)."""
+    base, how = system.split(RECAL_SEP)
+    r, c = load_run(root, base, split), load_run(root, base, calib_key(split))
+    if r is None or c is None:
+        return None
+    ck = (str(root), system, calib_key(split), run_path(root, base, calib_key(split)).stat().st_mtime)
+    if ck not in _RECAL_CACHE:
+        _RECAL_CACHE[ck] = fit_recal(c["scores"], c["y"], how)
+    S = _RECAL_CACHE[ck](r["scores"]).astype(np.float32)
+    out = {**r, "system": system, "scores": S, "pred": S.argmax(1), "recal": how, "calib_split": calib_key(split),
+           "calib_n": c["n"], "train_seconds": c["seconds"]}
+    out.pop("content_free", None)
+    return out

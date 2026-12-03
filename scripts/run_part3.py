@@ -43,7 +43,7 @@ def cmd_list(args):
         print(f"\n== {g}")
         for kind, name, spec, where in part3.group(g, ROOT):
             if kind == "prompt":
-                splits = part3.SPLITS if where == "cv" else ["s0f0" if where == "s0f0" else where]
+                splits = part3.split_keys(where)
                 done = sum((out / "runs" / name / f"{s}.pkl").exists() for s in splits)
                 status = f"{done}/{len(splits)}"
             elif kind == "train":

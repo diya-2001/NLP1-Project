@@ -419,6 +419,23 @@ answer tokens are computed 28×.
 16,28}, choice random / balanced / similar (TF-IDF retrieval), 5 demo sets and 5 orders; greedy vs T ∈ {0.3, 0.7,
 1.0}, top-p 0.9, self-consistency. Results: ⟨…⟩.
 
+**Why are zero-shot LLMs below Parts 1-2?** They never saw our labels: Parts 1-2 learned from ~170k labelled bios
+where this dataset draws the line between e.g. surgeon and physician (the label came from the removed first
+sentence). The errors are systematic "favourite answers": Llama-3B says physician 443× for 207 physicians (surgeon
+recall 0.16, paralegal 0.00). Size matters a lot (360M 0.23 → 3B 0.64 macro-F1). The score normalisation is not the
+cause: per-token and content-free calibration don't help (except Llama-1B).
+
+**What is the recalibration extra (§2.8)?** Run the zero-shot model on 2,000 labelled *training* bios and learn a
+correction of its 28 scores: 28 offsets (bias part of vector scaling, Guo et al. 2017) or a logistic regression on the
+28 scores (≈ matrix scaling); `-bal` weights occupations equally (macro-F1). Not zero-shot any more: it uses 2,000
+labels, between few-shot (8 in the prompt) and LoRA (~17k, weights changed). Fitted per split on that split's
+training part; never on dev/validation bios. Only zero-shot SCORE systems (similar demos would show the calib bio
+itself; LoRA saw training bios). Result: ⟨…⟩.
+
+**Why fp32 for scoring?** On the A100 the cached scorer equals the slow reference exactly in fp32 but drifts up to
+0.4 log-prob in bf16, depending on which bios share a padded batch; on 64 bios one prediction flipped from rounding
+alone. fp32 costs ≈ 3.5× time (still ~37 s per 2,000 bios for Qwen-0.5B).
+
 **Pitfall worth mentioning:** Qwen's generation_config turns sampling on by default (T 0.7, top-p 0.8, top-k 20,
 repetition penalty 1.05); we pass our own config.
 

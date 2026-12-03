@@ -43,7 +43,8 @@ that times out can simply be resubmitted. Time requests below are generous guess
 | 1 | `run q1_models q1_instructions` | 2.1-2.3 | 2 h |
 | — | **notebook up to §2.7 ([2n]): chooses the instruction → writes `results/part3/decisions.json`; copy it to Snellius** | | |
 | 2 | `run q1_shots q1_demo_variance q1_decoding` (they use the chosen instruction) | 2.4-2.5 | 3 h |
-| — | **notebook §2.7 again: now also chooses k and the demonstrations; copy `decisions.json` to Snellius** | | |
+| 2b | `run q1_recal` (extra: zero-shot runs on 2,000 labelled training bios, to learn a score correction) | 2.8 | 30 min |
+| — | **notebook §2.7 again: now also chooses k and the demonstrations; §2.8 ([2p]) the correction; copy `decisions.json` to Snellius** | | |
 | 3 | `run q1_other_model q2_lora_hp` | 2.6, 3.2-3.4 | 6 h |
 | — | **notebook §3.6: choose the LoRA settings → updates `decisions.json`; copy it to Snellius** | | |
 | 4 | `run q2_lora_data q2_generate` | 3.5 | 3 h |
