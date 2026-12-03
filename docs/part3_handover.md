@@ -83,7 +83,10 @@ the run order, and what is still open. Keep it up to date as things are run.
 - [x] Selftest on the A100 (2026-12-03, torch 2.11.0+cu128, transformers 5.25.1): GPU found; generation parses;
       64 dev bios scored in 0.4 s (bf16); LoRA r=8 qkvo 1,081,344 trainable weights, 1 tiny epoch 3.7 s,
       17.5k tokens/s, peak 16.1 GB. fast vs slow scoring: see Precision under decision 2 (now fp32).
-- [ ] Re-run `selftest` once in fp32 to record its speed (expect `max |fast - slow|` 0.0000), then round 1.
+- [x] Selftest in fp32 (2026-12-03): `max |fast - slow|` 0.0000 for all 3 bios; 64 dev bios in 1.4 s (bf16: 0.4 s,
+      so fp32 ≈ 3.5× slower, ≈ 22 ms/bio for Qwen 0.5B zero-shot). Same 64 bios: accuracy 0.4219 fp32 vs 0.4375 bf16
+      = one prediction flipped by rounding alone (example for the oral). LoRA step unchanged (16.4k tokens/s, 17.1 GB).
+- [ ] Round 1: `run q1_models q1_instructions` (13 dev runs; Llama ones fail and are skipped until `hf auth login`).
 - [ ] Unverified on Snellius: module `2024` + `Python/3.12.3-GCCcore-13.3.0`; torch CUDA wheel (script tries cu128,
       cu126, then PyPI); Llama licences (gated) and `hf auth login`.
 - [ ] Optional extra models (discussed, not added yet). To add one: entry in `MODELS` (`src/bib/llm.py`), name in
