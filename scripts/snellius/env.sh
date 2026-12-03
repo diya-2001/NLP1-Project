@@ -13,6 +13,7 @@ export HF_HOME=$NLP1_STORE/hf_cache          # Hugging Face models + datasets
 export NLTK_DATA=$NLP1_STORE/nltk_data
 export VENV=${VENV:-$HOME/venvs/nlp1-part3}
 export TOKENIZERS_PARALLELISM=false
+export USE_HUB_KERNELS=NO     # no Hub GPU kernels (transformers 5 default): offline nodes crash, plain PyTorch layers
 export PYTHONUNBUFFERED=1
 mkdir -p "$HF_HOME" "$NLTK_DATA"
 if [ "${1:-}" != "--no-activate" ]; then

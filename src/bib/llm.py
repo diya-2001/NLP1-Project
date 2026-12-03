@@ -42,6 +42,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+# transformers 5 swaps layers for GPU "hub kernels" downloaded from Hugging Face by default (on load and on
+# train()/eval()). Offline compute nodes crash on it, and it would make results depend on unpinned downloaded code:
+# keep plain PyTorch layers everywhere (read by transformers at every from_pretrained call).
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 # --------------------------------------------------------------------------- labels
 PROFESSIONS = [
     "accountant", "architect", "attorney", "chiropractor", "comedian", "composer",
