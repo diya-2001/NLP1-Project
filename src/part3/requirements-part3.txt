@@ -1,0 +1,22 @@
+# Part 3 (LLMs) on Snellius. PyTorch is installed first, separately, from the CUDA index
+# (scripts/snellius/setup_env.sh). transformers/peft are pinned to the versions the code was tested with:
+# the key/value-cache API used for scoring changed between major versions.
+transformers==5.25.1
+peft==0.22.0
+accelerate
+datasets
+huggingface_hub
+safetensors
+sentencepiece            # MarianMT tokenizers (back-translation)
+sacremoses
+sentence-transformers    # paraphrase quality (semantic similarity)
+numpy
+pandas
+scipy
+scikit-learn
+matplotlib
+nltk
+tokenizers
+tqdm
+baycomp
+-e .

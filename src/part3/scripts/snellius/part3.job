@@ -1,0 +1,21 @@
+#!/bin/bash
+#SBATCH --job-name=nlp1-p3
+#SBATCH --partition=gpu_a100
+#SBATCH --gpus=1
+#SBATCH --cpus-per-task=18
+#SBATCH --time=04:00:00
+#SBATCH --output=results/part3/logs/slurm-%j.out
+# One generic job for every Part 3 command. Submit from the repository root, e.g.
+#   mkdir -p results/part3/logs            (once: Slurm does not create the log folder)
+#   sbatch --time=00:20:00 scripts/snellius/part3.job selftest
+#   sbatch --time=03:00:00 scripts/snellius/part3.job run q1_models q1_instructions q1_shots
+#   sbatch scripts/snellius/part3.job run q2_lora_hp
+# Watch it: squeue -u $USER ; tail -f results/part3/logs/slurm-<jobid>.out ; cancel: scancel <jobid>
+set -uo pipefail
+cd "$SLURM_SUBMIT_DIR"
+source scripts/snellius/env.sh
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1      # everything was downloaded on the login node
+date '+[%H:%M:%S %d/%m/%y] start'
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+python scripts/run_part3.py "$@"
+date '+[%H:%M:%S %d/%m/%y] end'
