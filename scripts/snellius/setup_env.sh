@@ -24,6 +24,9 @@ pip install torch --index-url https://download.pytorch.org/whl/cu128 \
   || pip install torch
 pip install -r requirements-part3.txt
 pip install -e "$REPO"          # our code (src/bib), so `import bib` works from anywhere
+# transformers 5 installs `kernels`, which swaps layers for GPU kernels downloaded from the Hub when a model goes
+# into train()/eval(). Compute nodes are offline (crash), and it would add unpinned code: use plain PyTorch layers.
+pip uninstall -y kernels
 python - <<'PY'
 import torch, transformers, peft
 print("torch", torch.__version__, "built for CUDA", torch.version.cuda)
