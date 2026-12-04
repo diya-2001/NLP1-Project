@@ -401,7 +401,7 @@ from scratch drops to 0.615. Pretraining matters most when task data is scarce. 
 
 ---
 
-# Part 3: LLMs (numbers to be filled in from `notebooks/bias-in-bios-part3.ipynb`)
+# Part 3: LLMs (numbers from `notebooks/bias-in-bios-part3.ipynb`, run end to end 2026-12-04)
 
 ## Q1 · Prompting (§2)
 **Which LLM and why?** Qwen2.5-0.5B-Instruct (tutorial-supported, small enough for dozens of prompt variants and 6
@@ -417,7 +417,11 @@ answer tokens are computed 28×.
 
 **Instruction / demonstrations / sampling?** 4 instructions (minimal, tutorial, descriptive, neutral); k ∈ {0,1,4,8,
 16,28}, choice random / balanced / similar (TF-IDF retrieval), 5 demo sets and 5 orders; greedy vs T ∈ {0.3, 0.7,
-1.0}, top-p 0.9, self-consistency. Results: ⟨…⟩.
+1.0}, top-p 0.9, self-consistency. Results (dev): *minimal* instruction best (SCORE 0.489, others 0.43); wording
+alone changes about a third of the answers. Similar examples help and keep helping (k = 1/4/8/16: 0.555/0.623/0.652/0.663);
+random and balanced ones do not (0.48-0.54). k = 16 vs 8 is inside noise (+0.010 [−0.013, +0.032]): we took 16 for
+the highest point estimate and say so. Sampling only adds noise for classification (greedy best). The model copies
+example labels 1.1-1.8× more often than they occur (professor left out).
 
 **Why are zero-shot LLMs below Parts 1-2?** They never saw our labels: Parts 1-2 learned from ~170k labelled bios
 where this dataset draws the line between e.g. surgeon and physician (the label came from the removed first
@@ -430,7 +434,11 @@ correction of its 28 scores: 28 offsets (bias part of vector scaling, Guo et al.
 28 scores (≈ matrix scaling); `-bal` weights occupations equally (macro-F1). Not zero-shot any more: it uses 2,000
 labels, between few-shot (8 in the prompt) and LoRA (~17k, weights changed). Fitted per split on that split's
 training part; never on dev/validation bios. Only zero-shot SCORE systems (similar demos would show the calib bio
-itself; LoRA saw training bios). Result: ⟨…⟩.
+itself; LoRA saw training bios). Result (dev): logistic regression best for every model — Qwen-0.5B 0.489 → 0.642,
+Qwen-1.5B 0.564 → 0.719, Llama-3B 0.656 → 0.725; Llama-3B's physician over-prediction disappears (444 → 204 for
+207), surgeon recall 0.21 → 0.76. Offsets alone gain less → confused pairs, not only label bias. Balancing hurts
+(~7 calibration bios for rare occupations → noisy, over-predicted). As good as 8 similar demos for Qwen-0.5B at ~1/4
+of the inference cost.
 
 **Why fp32 for scoring?** On the A100 the cached scorer equals the slow reference exactly in fp32 but drifts up to
 0.4 log-prob in bf16, depending on which bios share a padded batch; on 64 bios one prediction flipped from rounding
@@ -449,22 +457,53 @@ bf16) + 16 bytes/trainable weight vs ~16 bytes/weight for full FT. Adapter = MB;
 
 **What did we vary?** rank 2/8/32/128, targets qv / qkvo / +MLP, lr 5e-5/2e-4/1e-3, epochs 1/2/3, loss on answer vs
 all tokens, gradient checkpointing, full FT; data 1/10/30%. Measured: dev macro-F1, trainable weights, peak memory,
-time, tokens/s, adapter size. Trade-off chosen: ⟨…⟩.
+time, tokens/s, adapter size. Trade-off chosen: **r = 8 on attention + MLP** (0.808 vs base 0.759, +0.049
+[0.026, 0.074]): 4.4 M weights (0.89%), 18.2 GB, 6.5 min per split, 29 MB adapter. Rank barely matters beyond 8
+(r32 0.787, r128 0.782); *where* the adapters sit matters more. Full fine-tuning 0.799 at 1.7× the memory and a
+1,988 MB checkpoint. Loss on all tokens −0.053. Data: 1% 0.719, 10% 0.808, 30% 0.818 (Part 1, 100%: 0.765). After
+LoRA, GENERATE has 0% invalid answers (0.805).
 
 **Why loss on the answer only?** We want P(answer | bio); the instruction is identical in every example and would
 dominate the loss.
 
 ## Q3 · Comparisons (§4)
 Same 6 splits, 4,000-bio subsets per validation fold, Parts 1-2 re-scored on the same bios (paired); Bayesian
-correlated t (ROPE ±0.01) over splits; paired bootstrap for single-set ablations; costs per 1,000 bios. ⟨results⟩
+correlated t (ROPE ±0.01) over splits; paired bootstrap for single-set ablations; costs per 1,000 bios.
+- **Result:** LoRA 0.786 ± 0.016 vs Part 1 MLP 0.753 ± 0.009: +0.034, P(LoRA better) 0.96, P(equal) 0.035 (ROPE 0.02:
+  0.87 → "about 3 points, not more"). Best prompted: Llama-3B + recal 0.731 (P(Part 1 better) 0.87); 16-shot 0.675;
+  zero-shot 0.472. Few-shot +0.202 over zero-shot, LoRA +0.112 over few-shot (both P ≈ 1).
+- **GENERATE (0.494) beats SCORE (0.472) on macro-F1** (P 0.92) despite 14.6% invalid: SCORE always answers, so its
+  favourite answers (surgeon → physician 84%) ruin rare-class precision; SCORE has the higher accuracy (0.530 vs 0.496).
+- **Occupations:** LoRA better on 25/28 (teacher +0.093, journalist +0.082: fuzzy, duty-described jobs); worse on
+  dentist −0.026 (keyword jobs TF-IDF nails). Paralegal → attorney stays the top confusion (33% LoRA, 37% Part 1).
+- **Fairness:** RMS gap 0.13-0.16 for all; zero-shot already follows % women (r = 0.53, from pretraining), labelled
+  systems more (LoRA 0.69, Part 1 0.77-0.79).
+- **Cost:** Part 1 0.07-0.09 s / 1,000 bios on CPU; Qwen zero-shot 17.5 s, LoRA 18.6 s (≈ 200×), 16-shot 129.8 s,
+  Llama-3B 128.7 s on an A100. LoRA training 6.6 GPU-min per split. All of Part 3: 8.8 GPU-hours (≤ 3.5 kWh).
 
 ## Q4 · Robustness (§5)
 OOD: WikiBio (infobox occupation → 28 classes, first sentence removed, pronoun gender) + social-media rewrites of
 the untouched test split (Phi-3.5, a third family). Paraphrases: back-translation (MarianMT en→de→en) + LLM
 paraphrase, quality checked (similarity, overlap, gender kept). Own tests: gender swap (main; flip rate, flips toward
-stereotype), keyword masking, distractor hobby sentence. ⟨results⟩
+stereotype), keyword masking, distractor hobby sentence. Systems trained on s0f0; Part 1 retrained there (100% agreement).
+- **Wikipedia:** Part 1 MLP −0.277 (to 0.488), LoRA −0.196 (0.613), Llama-3B zero-shot −0.091 (0.563 > Part 1). LoRA's
+  lead over Part 1 triples (+0.043 → +0.125). Social rewrites: all lose less, LoRA ≈ Part 1 (−0.09 / −0.08).
+- **Paraphrase** (LLM rewording): unchanged predictions LoRA 85.6%, Part 1 MLP 77.9%; macro-F1 LoRA −0.009 vs Part 1
+  −0.06/−0.08. Zero-shot: more sensitive to the instruction (⅓ change, §2.3) than to the bio wording (12-20%).
+- **Gender swap:** flips LoRA 4.3%, Part 1 4.8-6.0%, zero-shot 12.4%; towards the stereotype LoRA 84%, Part 1 96-97%,
+  zero-shot 51% (random: unstable, not biased).
+- **Masking job words:** everyone loses 0.07-0.16; LLMs rely on the keyword as much as TF-IDF (hypothesis refuted).
+- **Distractor:** hijack rate zero-shot 50%, 16-shot 42%, Llama-3B 17%, Part 1 4%, LoRA 0.5%.
+- **Answer:** fine-tuned LLM = better under source shift, paraphrase, distractors; not keyword- or gender-independent.
+  Prompted LLMs are less robust than Part 1 on almost every test.
 
 ## Q5 / extra mile
 Selective prediction with calibrated confidence (max of the 28 probabilities; temperature scaling on dev; agreement of
-three LLM systems); risk–coverage, AURC, ECE in and out of distribution. ⟨results⟩
+three LLM systems); risk–coverage, AURC, ECE in and out of distribution.
+- In distribution: LoRA error AUROC 0.881; answering 80% → accuracy 0.846 → 0.931 (Part 1 MLP 0.808 → 0.900).
+- Wikipedia: LoRA accuracy −0.18 but confidence −0.12 → over-confident (ECE 0.042 → 0.109); Part 1 log-linear stays
+  calibrated (0.032 → 0.030). LoRA is still the best selective classifier (AURC 0.146 vs 0.224).
+- Temperature (T = 1.25 LoRA, 1.44 zero-shot) lowers ECE (0.042 → 0.012; Wikipedia 0.109 → 0.047), AURC unchanged
+  (ranking unchanged). Agreement of 3 LLMs is worse than LoRA's own confidence (7.5% vs 1.4% errors at 50.6% coverage).
+- One line: abstention works in distribution; recalibrate on the new domain before trusting it under shift.
 
